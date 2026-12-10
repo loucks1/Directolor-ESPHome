@@ -14,17 +14,19 @@ substitutions:
   restore_mode: RESTORE
 
 external_components:
+  # nrf24_espidf PR #8 (RF24 parity), commit 06a94e5. A full SHA so this
+  # regression firmware does not move if test/rf24-parity on that repo is updated.
   - source:
       type: git
       url: https://github.com/loucks1/nrf24_espidf
-      ref: main
+      ref: 06a94e5261fcf4c448be1b77c4eeda6f375f804a
     components: [nrf24]
     refresh: 1s
 
   - source:
       type: git
       url: https://github.com/loucks1/Directolor-ESPHome
-      ref: feature/nrf24-espidf-integration
+      ref: test/rf24-parity
     components: [directolor_radio,directolor_cover]
     refresh: 1s
      

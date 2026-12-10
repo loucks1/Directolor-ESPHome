@@ -30,6 +30,67 @@ namespace esphome
             this->radio_->set_crc_length(nRF24L01::RF24_CRC_DISABLED);
         }
 
+        void DirectolorTxPipeliningSwitch::setup()
+        {
+            // ALWAYS_OFF is not enough on its own: Switch::restore() would call
+            // write_state(), and write_state(true) enables dynamic ACK on the radio.
+            // Publishing here only updates Home Assistant.
+            this->publish_state(false);
+        }
+
+        void DirectolorTxPipeliningSwitch::write_state(bool state)
+        {
+            if (this->parent_ != nullptr)
+                this->parent_->set_tx_pipelining_enabled(state);
+            this->publish_state(state);
+        }
+
+        void DirectolorRadio::set_tx_pipelining_enabled(bool enabled)
+        {
+            const bool changed = enabled != this->tx_pipelining_;
+            this->tx_pipelining_ = enabled;
+            if (this->radio_ != nullptr)
+                this->radio_->set_tx_pipelining(enabled);
+            if (enabled)
+                this->ensure_dynamic_ack_();
+            if (!changed)
+                return;
+            if (enabled && !this->dynamic_ack_latched_)
+            {
+                ESP_LOGW(TAG, "NRF24 TX pipelining requested; dynamic ACK waits until the radio is ready");
+                return;
+            }
+            ESP_LOGI(TAG, "NRF24 TX pipelining %s", enabled ? "on" : "off");
+        }
+
+        void DirectolorRadio::ensure_dynamic_ack_()
+        {
+            if (this->dynamic_ack_latched_ || this->radio_ == nullptr || !this->radio_->is_ready())
+                return;
+            // Pipelined write_fast(..., multicast=true) does not set EN_DYN_ACK.
+            // The legacy pulse still sets that bit itself, so this runs only while opted in.
+            this->radio_->enable_dynamic_ack();
+            this->dynamic_ack_latched_ = true;
+            ESP_LOGI(TAG, "NRF24 dynamic ACK enabled for TX pipelining");
+        }
+
+        void DirectolorRadio::stop_listening_and_close_pipes_()
+        {
+            this->radio_->stop_listening();
+            // nrf24_espidf PR #8 leaves pipes 1-5 enabled. The previous library closed
+            // all six pipes inside stop_listening(). Close them so the next
+            // open_reading_pipe / open_writing_pipe is the only pipe left open.
+            this->radio_->toggle_all_pipes(false);
+        }
+
+        bool DirectolorRadio::finish_tx_standby_(const char *reason)
+        {
+            if (this->radio_->tx_standby())
+                return true;
+            ESP_LOGW(TAG, "tx_standby failed (%s)", reason);
+            return false;
+        }
+
         /**
          * @brief Component non-blocking loop, handles state transitions and sending code
          */
@@ -43,7 +104,7 @@ namespace esphome
 
             if (!this->listening_ && this->CaptureState_ != REMOTE_STATE_NOT_STARTED)
             {
-                this->radio_->stop_listening();
+                this->stop_listening_and_close_pipes_();
                 this->radio_->power_down();
                 this->CaptureState_ = REMOTE_STATE_NOT_STARTED;
                 ESP_LOGI(TAG, "stopped listening - will not capture remote codes until re-enabled");
@@ -183,6 +244,7 @@ namespace esphome
             ESP_LOGCONFIG(TAG, "  Code Attempts: %d", this->code_attempts_);
             ESP_LOGCONFIG(TAG, "  Message Send Repeats: %d", this->message_send_repeats_);
             ESP_LOGCONFIG(TAG, "  Inter-payload Cooldown: %d ms", this->cooldown_);
+            ESP_LOGCONFIG(TAG, "  TX Pipelining: %s", this->tx_pipelining_ ? "ON" : "OFF");
         }
 
         /**
@@ -194,7 +256,7 @@ namespace esphome
             if (this->radio_->is_chip_connected())
             {
                 ESP_LOGI(TAG, "attempting to start listening");
-                this->radio_->stop_listening();
+                this->stop_listening_and_close_pipes_();
                 this->radio_->set_address_width(5);
                 this->radio_->open_reading_pipe(1, 0x5555555555); // always uses pipe 0
                 ESP_LOGI(TAG, "searching for remote");
@@ -213,13 +275,13 @@ namespace esphome
             if (!this->listening_)
             {
                 this->CaptureState_ = REMOTE_STATE_NOT_STARTED;
-                this->radio_->stop_listening();
+                this->stop_listening_and_close_pipes_();
                 this->radio_->power_down();
                 return;
             }
             if (this->has_sniffed_code_)
             {
-                this->radio_->stop_listening();
+                this->stop_listening_and_close_pipes_();
                 this->radio_->set_address_width(3);
 
                 uint8_t capture_addr[3];
@@ -552,11 +614,20 @@ namespace esphome
          * packet repeats within a payload. The radio is powered down for that
          * cooldown so the 3.3 V rail can recover, then given Tpd2stby after
          * power-up before the next burst.
+         *
+         * With TX pipelining left off, write_fast stays the historical CE pulse and
+         * always returns true, so the burst below matches the pre-parity cadence
+         * (tx_standby every 3 packets, 25 ms budget). Pipelining does not change
+         * that schedule; a false write_fast only adds a recovery tx_standby.
          */
         void DirectolorRadio::send_code()
         {
-            if (!this->radio_->is_chip_connected())
+            // is_ready() is the last init/watchdog result and does not touch SPI.
+            // The library watchdog still probes the chip every 15 s.
+            if (!this->radio_->is_ready())
                 return;
+            if (this->tx_pipelining_)
+                this->ensure_dynamic_ack_();
 
             uint32_t now = millis();
 
@@ -599,7 +670,7 @@ namespace esphome
 
                 this->radio_->power_up();
                 this->radio_power_up_ms_ = now;
-                this->radio_->stop_listening(); // put radio in TX mode
+                this->stop_listening_and_close_pipes_(); // put radio in TX mode
                 this->radio_->set_address_width(3);
                 static const uint8_t DIRECTOLOR_TX_ADDR[5] = {0x00, 0x00, 0x06, 0x04, 0x06};  // exact bytes the pre-PR#3 library wrote for 0x060406; byte-array form is independent of nrf24_espidf's uint64 byte order
                 this->radio_->open_writing_pipe(DIRECTOLOR_TX_ADDR);
@@ -622,12 +693,22 @@ namespace esphome
             {
                 ESP_LOGV(TAG, "sending code (attempts left: %d)", this->current_sending_payload_.send_attempts);
 
-                this->radio_->write_fast(this->current_sending_payload_.payload, this->radio_->get_payload_size(), true);
+                // Default (pipelining off) write_fast always returns true and pulses CE.
+                // Opted in, false means this payload was not queued (MAX_RT or the
+                // 95 ms TX_FULL guard). Recover the FIFO; this repeat is still consumed
+                // so a stuck radio cannot hold the burst open.
+                const bool queued = this->radio_->write_fast(this->current_sending_payload_.payload,
+                                                             this->radio_->get_payload_size(), true);
+                if (!queued)
+                {
+                    ESP_LOGW(TAG, "write_fast returned false; recovering TX FIFO");
+                    this->finish_tx_standby_("after write_fast");
+                }
                 this->current_sending_payload_.send_attempts--;
 
                 if (this->current_sending_payload_.send_attempts == 0)
                 {
-                    this->radio_->tx_standby();
+                    this->finish_tx_standby_("end of payload");
                     this->last_payload_finish_ms_ = millis();
                     ESP_LOGV(TAG, "send code complete");
 
@@ -665,7 +746,7 @@ namespace esphome
                 // Flush the TX FIFO every 3 packets; yield when burst budget expires
                 if (this->current_sending_payload_.send_attempts % 3 == 0)
                 {
-                    this->radio_->tx_standby();
+                    this->finish_tx_standby_("TX FIFO flush");
                     if (millis() - burst_start >= TX_BURST_BUDGET_MS)
                         return;
                 }

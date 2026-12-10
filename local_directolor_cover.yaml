@@ -17,7 +17,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/loucks1/nrf24_espidf
-      ref: main
+      ref: 06a94e5261fcf4c448be1b77c4eeda6f375f804a
     components: [nrf24]
     refresh: 1s
 

@@ -4,6 +4,7 @@
 #include "esphome/components/directolor_radio/payload_queue.h"
 #include "esphome/components/directolor_radio/directolor_radio_types.h"
 #include "esphome/components/nrf24/nrf24.h"
+#include "esphome/components/switch/switch.h"
 #include <array>
 #include <cstdint>
 
@@ -19,6 +20,25 @@ namespace esphome
             REMOTE_STATE_NOT_STARTED = 0, ///< Normal operation, not sniffing
             REMOTE_STATE_LEARNING = 1,    ///< Listening for broad patterns to find a remote
             REMOTE_STATE_CAPTURED = 2,    ///< Remote pattern found, waiting for full payload
+        };
+
+        class DirectolorRadio;
+
+        /**
+         * @brief Home Assistant switch for RF24-style TX pipelining.
+         *
+         * Boots OFF. setup() only publishes that state and does not call
+         * write_state(), so a reboot never reconfigures the radio or transmits.
+         */
+        class DirectolorTxPipeliningSwitch : public switch_::Switch, public Component
+        {
+        public:
+            void set_parent(DirectolorRadio *parent) { this->parent_ = parent; }
+            void setup() override;
+            void write_state(bool state) override;
+
+        protected:
+            DirectolorRadio *parent_{nullptr};
         };
 
         /**
@@ -83,6 +103,16 @@ namespace esphome
             void set_listening(bool listening) { this->listening_ = listening; }
             bool is_listening() const { return listening_; }
 
+            /**
+             * @brief Opt into RF24 writeFast-style TX pipelining.
+             *
+             * Off (the default, and the boot state) leaves write_fast on the
+             * historical CE-per-packet pulse. On also enables dynamic ACK, which
+             * pipelined multicast writes no longer set by themselves.
+             */
+            void set_tx_pipelining_enabled(bool enabled);
+            bool tx_pipelining_enabled() const { return this->tx_pipelining_; }
+
             /** @brief Whether a remote address has been sniffed (diagnostics / tests) */
             bool has_sniffed_code() const { return this->has_sniffed_code_; }
             /** @brief Last sniffed 4-byte remote address */
@@ -102,6 +132,10 @@ namespace esphome
             void process_incoming_packet(const uint8_t *data, uint8_t len);
             void enterRemoteCaptureMode();
             void send_code();
+            /// stop_listening() plus toggle_all_pipes(false). PR #8 no longer closes pipes 1-5.
+            void stop_listening_and_close_pipes_();
+            void ensure_dynamic_ack_();
+            bool finish_tx_standby_(const char *reason);
             bool enqueue_logical_(const uint8_t radio_code[4], const uint8_t *channels, uint8_t channel_count,
                                   BlindAction action, uint8_t code_attempts, bool mergeable);
             bool merge_motion_(const uint8_t radio_code[4], uint8_t channel, BlindAction action, uint8_t code_attempts);
@@ -109,6 +143,10 @@ namespace esphome
             void restart_inflight_(PayloadEntry &entry, uint8_t code_attempts);
 
             bool listening_{true};
+            /// Runtime A/B flag. Stays false until the pipelining switch is turned on.
+            bool tx_pipelining_{false};
+            /// FEATURE EN_DYN_ACK has been written for the pipelined multicast path.
+            bool dynamic_ack_latched_{false};
             bool continue_current_{false};
             bool current_active_{false};
             uint8_t command_random_{0};

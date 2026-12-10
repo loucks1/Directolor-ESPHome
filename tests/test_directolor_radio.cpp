@@ -42,6 +42,14 @@ static int tests_failed = 0;
     } \
 } while (0)
 
+static int find_op(const NRF24Component &radio, const char *name, int start = 0) {
+    for (int i = start; i < static_cast<int>(radio.ops_.size()); i++) {
+        if (radio.ops_[static_cast<size_t>(i)] == name)
+            return i;
+    }
+    return -1;
+}
+
 void test_payload_queue() {
     PayloadQueue q;
     EXPECT_TRUE(q.isEmpty());
@@ -103,6 +111,14 @@ void test_payload_matching() {
     // Enter learning mode via loop
     radio.loop();
     EXPECT_TRUE(mock_nrf.listening_);
+    EXPECT_EQ(mock_nrf.chip_connected_reads_, 1);
+    const int search_stop = find_op(mock_nrf, "stop_listening");
+    EXPECT_TRUE(search_stop >= 0);
+    EXPECT_EQ(find_op(mock_nrf, "toggle_all_pipes_off", search_stop), search_stop + 1);
+    const int search_open = find_op(mock_nrf, "open_reading_pipe", search_stop);
+    EXPECT_TRUE(search_open > search_stop);
+    EXPECT_TRUE(find_op(mock_nrf, "start_listening", search_open) > search_open);
+    EXPECT_EQ(mock_nrf.last_reading_pipe_, 1);
 
     uint8_t fake_payload[32] = {0};
     fake_payload[0] = 0xAA;
@@ -144,6 +160,14 @@ void test_non_blocking_dense_send() {
     radio.loop(); // dequeue + power_up; wait Tpd2stby before TX
     EXPECT_EQ(mock_nrf.write_count_, 0);
     EXPECT_TRUE(mock_nrf.powered_);
+    // send_code uses is_ready() and must not SPI-probe the chip each loop.
+    EXPECT_EQ(mock_nrf.chip_connected_reads_, 0);
+    EXPECT_EQ(mock_nrf.set_tx_pipelining_count_, 0);
+    EXPECT_EQ(mock_nrf.enable_dynamic_ack_count_, 0);
+    const int tx_stop = find_op(mock_nrf, "stop_listening");
+    EXPECT_TRUE(tx_stop >= 0);
+    EXPECT_EQ(find_op(mock_nrf, "toggle_all_pipes_off", tx_stop), tx_stop + 1);
+    EXPECT_TRUE(find_op(mock_nrf, "open_writing_pipe", tx_stop) > tx_stop);
     // TX pipe must stay the pre-nrf24_espidf-PR#3 register image: 00 00 06 04 06.
     static const uint8_t expected_tx_addr[5] = {0x00, 0x00, 0x06, 0x04, 0x06};
     EXPECT_TRUE(mock_nrf.writing_);
@@ -182,6 +206,9 @@ void test_non_blocking_dense_send() {
     EXPECT_EQ(mock_nrf.write_count_, 60);
     EXPECT_EQ(radio.pending_payload_count(), 0);
     EXPECT_TRUE(!mock_nrf.powered_);
+    EXPECT_EQ(mock_nrf.chip_connected_reads_, 0);
+    EXPECT_EQ(mock_nrf.enable_dynamic_ack_count_, 0);
+    EXPECT_EQ(mock_nrf.set_tx_pipelining_count_, 0);
 
     std::cout << "test_non_blocking_dense_send passed" << std::endl;
 }
@@ -577,6 +604,139 @@ void test_inflight_merge() {
     std::cout << "test_inflight_merge passed" << std::endl;
 }
 
+void test_pipelining_switch_boots_off_without_radio() {
+    DirectolorRadio radio;
+    NRF24Component mock_nrf;
+    radio.set_nrf24(&mock_nrf);
+    radio.set_listening(false);
+    radio.setup();
+
+    DirectolorTxPipeliningSwitch pipelining;
+    pipelining.set_parent(&radio);
+    pipelining.setup();
+
+    EXPECT_TRUE(!pipelining.state);
+    EXPECT_EQ(pipelining.publish_count_, 1);
+    EXPECT_TRUE(!radio.tx_pipelining_enabled());
+    EXPECT_EQ(mock_nrf.set_tx_pipelining_count_, 0);
+    EXPECT_EQ(mock_nrf.enable_dynamic_ack_count_, 0);
+    EXPECT_EQ(mock_nrf.write_count_, 0);
+    EXPECT_EQ(mock_nrf.power_up_count_, 0);
+    EXPECT_EQ(mock_nrf.chip_connected_reads_, 0);
+
+    // Turning the switch on is a user action. It arms the driver and enables
+    // dynamic ACK, and it does not transmit or power the radio by itself.
+    pipelining.write_state(true);
+    EXPECT_TRUE(pipelining.state);
+    EXPECT_TRUE(radio.tx_pipelining_enabled());
+    EXPECT_TRUE(mock_nrf.tx_pipelining_);
+    EXPECT_EQ(mock_nrf.set_tx_pipelining_count_, 1);
+    EXPECT_EQ(mock_nrf.enable_dynamic_ack_count_, 1);
+    EXPECT_EQ(mock_nrf.write_count_, 0);
+    EXPECT_EQ(mock_nrf.power_up_count_, 0);
+
+    pipelining.write_state(false);
+    EXPECT_TRUE(!pipelining.state);
+    EXPECT_TRUE(!radio.tx_pipelining_enabled());
+    EXPECT_TRUE(!mock_nrf.tx_pipelining_);
+    EXPECT_EQ(mock_nrf.set_tx_pipelining_count_, 2);
+    // EN_DYN_ACK stays latched; the legacy pulse tolerates the bit already being set.
+    EXPECT_EQ(mock_nrf.enable_dynamic_ack_count_, 1);
+    EXPECT_EQ(mock_nrf.write_count_, 0);
+
+    std::cout << "test_pipelining_switch_boots_off_without_radio passed" << std::endl;
+}
+
+void test_pipelining_waits_for_ready_then_keeps_burst() {
+    DirectolorRadio radio;
+    NRF24Component mock_nrf;
+    radio.set_nrf24(&mock_nrf);
+    radio.set_message_send_repeats(6);
+    radio.set_cooldown(0);
+    radio.set_listening(false);
+    radio.setup();
+
+    mock_nrf.ready_ = false;
+    radio.set_tx_pipelining_enabled(true);
+    EXPECT_TRUE(mock_nrf.tx_pipelining_);
+    EXPECT_EQ(mock_nrf.enable_dynamic_ack_count_, 0);
+
+    uint8_t payload[32] = {0};
+    EXPECT_TRUE(radio.sendPayload(payload));
+    current_millis = 1000;
+    radio.loop();
+    EXPECT_EQ(mock_nrf.write_count_, 0);
+    EXPECT_EQ(mock_nrf.power_up_count_, 0);
+    EXPECT_EQ(mock_nrf.enable_dynamic_ack_count_, 0);
+    EXPECT_EQ(radio.pending_payload_count(), 1);
+
+    mock_nrf.ready_ = true;
+    radio.loop(); // now ready: latch dynamic ACK, power up, wait for settle
+    EXPECT_EQ(mock_nrf.enable_dynamic_ack_count_, 1);
+    EXPECT_EQ(mock_nrf.write_count_, 0);
+    EXPECT_TRUE(mock_nrf.powered_);
+
+    // One failed write_fast still counts as a repeat and adds a recovery standby.
+    // The every-3-packet flush and the final standby stay in place.
+    mock_nrf.fail_writes_remaining_ = 1;
+    current_millis += TX_POWER_UP_SETTLE_MS;
+    radio.loop();
+    EXPECT_EQ(mock_nrf.write_count_, 6);
+    EXPECT_EQ(mock_nrf.standby_count_, 3);
+    EXPECT_EQ(radio.pending_payload_count(), 0);
+    EXPECT_TRUE(!mock_nrf.powered_);
+
+    std::cout << "test_pipelining_waits_for_ready_then_keeps_burst passed" << std::endl;
+}
+
+void test_tx_standby_failure_still_finishes_payload() {
+    DirectolorRadio radio;
+    NRF24Component mock_nrf;
+    radio.set_nrf24(&mock_nrf);
+    radio.set_message_send_repeats(3);
+    radio.set_cooldown(0);
+    radio.set_listening(false);
+    radio.setup();
+    mock_nrf.fail_standby_ = true;
+
+    uint8_t payload[32] = {0};
+    EXPECT_TRUE(radio.sendPayload(payload));
+    current_millis = 2000;
+    radio.loop();
+    current_millis += TX_POWER_UP_SETTLE_MS;
+    radio.loop();
+
+    EXPECT_EQ(mock_nrf.write_count_, 3);
+    EXPECT_TRUE(mock_nrf.standby_count_ > 0);
+    EXPECT_EQ(radio.pending_payload_count(), 0);
+    EXPECT_TRUE(!mock_nrf.powered_);
+
+    std::cout << "test_tx_standby_failure_still_finishes_payload passed" << std::endl;
+}
+
+void test_not_ready_skips_send_without_spi_probe() {
+    DirectolorRadio radio;
+    NRF24Component mock_nrf;
+    radio.set_nrf24(&mock_nrf);
+    radio.set_listening(false);
+    radio.setup();
+    mock_nrf.ready_ = false;
+
+    uint8_t payload[32] = {0};
+    EXPECT_TRUE(radio.sendPayload(payload));
+    current_millis = 3000;
+    radio.loop();
+    current_millis += TX_POWER_UP_SETTLE_MS;
+    radio.loop();
+
+    EXPECT_EQ(mock_nrf.write_count_, 0);
+    EXPECT_EQ(mock_nrf.power_up_count_, 0);
+    EXPECT_EQ(mock_nrf.chip_connected_reads_, 0);
+    EXPECT_EQ(radio.pending_payload_count(), 1);
+
+    std::cout << "test_not_ready_skips_send_without_spi_probe passed" << std::endl;
+}
+
 void test_cover_restore_publishes_without_rf() {
     using esphome::directolor_cover::DIRECTOLOR_COVER_NO_RESTORE;
     using esphome::directolor_cover::DirectolorCover;
@@ -643,6 +803,10 @@ int main() {
     test_queue_merge();
     test_queue_merge_channel_cap();
     test_inflight_merge();
+    test_pipelining_switch_boots_off_without_radio();
+    test_pipelining_waits_for_ready_then_keeps_burst();
+    test_tx_standby_failure_still_finishes_payload();
+    test_not_ready_skips_send_without_spi_probe();
     test_cover_restore_publishes_without_rf();
 
     std::cout << "Ran " << tests_run << " assertions, " << tests_failed << " failed." << std::endl;

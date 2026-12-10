@@ -43,6 +43,8 @@ You can include multiple `- path: directolor_cover.yaml` sections — typically 
 
 `restore_mode` uses ESPHome's cover preference. The favorite, duplicate, join, and remove buttons are stateless actions, so they have no position to keep. The "Directolor Radio Listening" switch already restores with `restore_mode: RESTORE_DEFAULT_ON`.
 
+The `directolor_radio` hub also publishes an **NRF24 TX Pipelining** switch (`nrf24_tx_pipelining`). It defaults to OFF and always publishes OFF at boot without writing the radio or transmitting, so a reboot matches today's CE-per-packet bursts. Turn it on to opt into the RF24 `writeFast` cadence (`set_tx_pipelining(true)` and `enable_dynamic_ack()`). The burst shape stays the same either way: `tx_standby` every 3 packets, 25 ms budget. This branch pins `nrf24_espidf` to commit `06a94e5261fcf4c448be1b77c4eeda6f375f804a` ([PR #8](https://github.com/loucks1/nrf24_espidf/pull/8)) for that A/B test. Do not merge until the blinds have been regression-tested.
+
 Below are substitutions that you can use to change pins and default behavior.  Use what I have provided unless you have a good reason and know what you're doing.  
 
 | Parameter               | Default   | Description |
@@ -68,7 +70,7 @@ The blind transmit address is the five register bytes `00 00 06 04 06`, passed t
 
   directolor:
     url:  https://github.com/loucks1/Directolor-ESPHome
-    ref: feature/nrf24-espidf-integration
+    ref: test/rf24-parity
     refresh: 1s
     files:
       - path: plumbing.yaml
