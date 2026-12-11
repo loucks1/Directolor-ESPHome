@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a C++ compiler
+        run: sudo apt-get update && sudo apt-get install -y g++
+      - name: Host unit tests
+        working-directory: tests
+        run: bash build_tests.sh
+      - name: Component refs match this branch
+        run: bash scripts/check_component_refs.sh
+
+  compile-esp32:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ESPHome
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv
+          pip install esphome
+      - name: Compile the ESP32 ESP-IDF example
+        run: esphome compile test.yaml

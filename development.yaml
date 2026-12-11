@@ -28,8 +28,9 @@ ota:
 packages:
   directolor:
     url:  https://github.com/loucks1/Directolor-ESPHome
+    # Live integration branch.
     ref: feature/nrf24-espidf-integration
-    refresh: 1s
+    refresh: 0s
     files:
       - path: plumbing.yaml
       - path: directolor_cover.yaml

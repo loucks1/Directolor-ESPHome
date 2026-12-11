@@ -6,38 +6,46 @@ esp32:
   framework:
     type: esp-idf
 
-# Required for nrf24 to function
+logger:
+
 spi:
   - id: nrf24_spi
     clk_pin: GPIO18
     mosi_pin: GPIO23
     miso_pin: GPIO19
-    interface: hardware
 
 external_components:
+  # Same pin as directolor_cover.yaml. Not the moving nrf24_espidf main branch.
+  - source:
+      type: git
+      url: https://github.com/loucks1/nrf24_espidf
+      ref: 06a94e5261fcf4c448be1b77c4eeda6f375f804a
+    components: [nrf24]
+    refresh: never
   - source:
       type: local
-      path: ./components
-    components: [ nrf24, directolor_cover ]
+      path: components
 
 nrf24:
-  - id: my_nrf_radio
-    spi_id: nrf24_spi    # Matches the SPI ID above
-    cs_pin: GPIO21
-    ce_pin: GPIO22
-    channel: 53
-    rf_datarate: "1MBPS"      # options: 250KBPS, 1MBPS, 2MBPS
-    pa_level: "MAX"         # MIN, LOW, HIGH, MAX
-    payload_size: 32        # default 32, can be smaller
-    data_rate: 2MHz
+  id: my_nrf24
+  spi_id: nrf24_spi
+  cs_pin: GPIO21
+  ce_pin: GPIO22
+  channel: 53
+  data_rate: 2MHz
+  pa_level: MAX
+
+directolor_radio:
+  id: my_directolor_radio
+  nrf24_id: my_nrf24
 
 cover:
   - platform: directolor_cover
     id: test_shade
-    name: "Test"
-    nrf24_id: my_nrf_radio
+    name: "Test Shade"
+    directolor_radio_id: my_directolor_radio
     radio_code: [0x11, 0x11, 0x38, 0x28]
     channel: 1
-
-logger:
-  level: DEBUG
+    movement_duration: 10s
+    tilt_supported: true
+    tilt_duration: 5s

@@ -20,7 +20,7 @@ if (Get-Command $Compiler -ErrorAction SilentlyContinue) {
     
     $IncludeArgs = "-I.\mocks"
     
-    $Command = "$Compiler -std=c++14 $IncludeArgs " + ($SourceFiles -join " ") + " -o test_runner.exe"
+    $Command = "$Compiler -std=c++14 -pthread $IncludeArgs " + ($SourceFiles -join " ") + " -o test_runner.exe"
     Invoke-Expression $Command
     
     if ($LASTEXITCODE -eq 0) {

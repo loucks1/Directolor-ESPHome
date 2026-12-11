@@ -36,12 +36,15 @@ You can include multiple `- path: directolor_cover.yaml` sections — typically 
 | `radio_code`                | 4-byte radio code as a hex list (e.g. `[0x11, 0x11, 0x38, 0x28]`). Clone from logs or use random values and join your blind to it. |
 | `channel`                   | Channel number of the blind on your original remote (1–15) |
 | `movement_duration`         | Time it takes for the blind to fully open or close (e.g. `18s`). Omit this if you only want basic open/close (no position control). |
+| `tilt_duration`             | Time for a full tilt, default `5000ms`. Used the same way as `movement_duration` to estimate tilt while the blind is moving. |
 | `tilt_supported`            | `true` if the blind supports tilt functions |
 | `restore_mode`              | `RESTORE` (default) republishes the last known position and tilt after a reboot. This does not transmit an nRF24 command and does not move the blind. `NO_RESTORE` leaves that saved position unpublished. |
 | `disable_favorite_support`  | Set to `true` to disable "Go to Favorite" and "Set Favorite" buttons in Home Assistant and ESPHome webserver (you can enable them manually via the HA UI) and exclude them from the ESPHome webserver if you are using version 3 |
 | `disable_program_support`   | Set to `true` to disable "Duplicate", "Join", and "Remove" buttons in Home Assistant and ESPHome webserver (you can enable them manually via the HA UI) and exclude them from the ESPHome webserver if you are using version 3 |
 
 `restore_mode` uses ESPHome's cover preference. The favorite, duplicate, join, and remove buttons are stateless actions, so they have no position to keep. The "Directolor Radio Listening" switch already restores with `restore_mode: RESTORE_DEFAULT_ON`.
+
+The `directolor_radio` hub also publishes an **NRF24 TX Pipelining** switch (`nrf24_tx_pipelining`). It defaults to OFF and always publishes OFF at boot without writing the radio or transmitting, so a reboot matches today's CE-per-packet bursts. Turn it on to opt into the RF24 `writeFast` cadence (`set_tx_pipelining(true)` and `enable_dynamic_ack()`). The burst shape stays the same either way: `tx_standby` every 3 packets, with no extra delay between those packets. This branch pins `nrf24_espidf` to commit `06a94e5261fcf4c448be1b77c4eeda6f375f804a` ([PR #8](https://github.com/loucks1/nrf24_espidf/pull/8)) for that A/B test. Do not merge until the blinds have been regression-tested. When that pin moves to `main`, point it at a release tag or full SHA rather than the moving branch.
 
 Below are substitutions that you can use to change pins and default behavior.  Use what I have provided unless you have a good reason and know what you're doing.  
 
@@ -58,7 +61,7 @@ Below are substitutions that you can use to change pins and default behavior.  U
 | `pa_level`              | MAX       | NRF24L01+ transmit level (MIN, LOW, HIGH, MAX) |
 | `data_rate`             | 2MHz      | NRF24L01+ data rate (e.g. 1MHz, 2MHz) |
 
-Each time you send a code, Directolor will generate `{payload_send_attempts}` payloads (separate CRCs). Each payload is transmitted `{payload_send_repeats}` times in dense bursts (yielding every ~25 ms so ESPHome stays responsive). After each payload the radio is powered down for `{intermessage_cooldown}` ms, then given 5 ms for the nRF24 oscillator to settle before the next burst.
+Each time you send a code, Directolor will generate `{payload_send_attempts}` payloads (separate CRCs). Each payload is transmitted `{payload_send_repeats}` times back-to-back (`tx_standby` every 3 packets) on a FreeRTOS task pinned to core 0, which is not the core ESPHome's loop uses. That keeps the ESPHome loop and Wi-Fi responsive for the whole burst. After each payload the radio is powered down for `{intermessage_cooldown}` ms, then given 5 ms for the nRF24 oscillator to settle before the next burst. A newer command for the same channel replaces an older queued or in-flight one; Stop is placed at the front of the queue.
 
 The blind transmit address is the five register bytes `00 00 06 04 06`, passed to `open_writing_pipe(const uint8_t*)`. That is the byte order `open_writing_pipe(0x060406)` wrote before [nrf24_espidf PR #3](https://github.com/loucks1/nrf24_espidf/pull/3) switched `uint64_t` addresses to LSB-first. The byte-array form keeps the on-air address the same on either library version.
 
@@ -68,8 +71,9 @@ The blind transmit address is the five register bytes `00 00 06 04 06`, passed t
 
   directolor:
     url:  https://github.com/loucks1/Directolor-ESPHome
+    # Live integration branch.
     ref: feature/nrf24-espidf-integration
-    refresh: 1s
+    refresh: 0s
     files:
       - path: plumbing.yaml
       - path: directolor_cover.yaml
