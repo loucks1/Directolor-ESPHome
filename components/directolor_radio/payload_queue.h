@@ -4,17 +4,17 @@
 #include <cstdint>
 #include "directolor_radio_types.h"
 
-// One queued transmission. Raw entries are opaque 32-byte frames (sendPayload).
-// Logical entries remember the radio, action, and channels so a later request
-// can be merged into this one before it is built.
+// One queued transmission. The radio, action, and channels stay on the entry so a
+// later request can be merged or superseded before the on-air frame is built.
 struct PayloadEntry {
-  uint8_t payload[32]{}; // On-air bytes once built; raw frames are stored here immediately
+  uint8_t payload[32]{}; // On-air bytes once built
   int send_attempts{0};  // Radio repeats left for the current on-air frame
   bool logical{false};
   bool mergeable{false};
   bool payload_ready{false};
+  bool tx_start_announced{false};
   uint8_t radio_code[4]{};
-  BlindAction action{directolor_open};
+  esphome::directolor_radio::BlindAction action{esphome::directolor_radio::directolor_open};
   uint8_t channels[esphome::directolor_radio::REMOTE_CHANNELS]{};
   uint8_t channel_count{0};
   uint8_t code_attempts_left{1}; // Distinct random/CRC payloads still to send, including the current one
@@ -24,11 +24,11 @@ class PayloadQueue {
 public:
   PayloadQueue();
 
-  // Add a raw 32-byte frame (not merged with logical commands)
-  bool enqueue(const uint8_t* payload, int send_attempts);
-
-  // Add a fully populated entry (logical command or raw)
+  // Add a fully populated logical command
   bool enqueue_entry(const PayloadEntry& entry);
+
+  // Insert at a logical index. 0 is the next entry that will be dequeued.
+  bool insert_at(uint8_t index, const PayloadEntry& entry);
 
   // Remove and return the next payload (dequeue)
   bool dequeue(PayloadEntry& entry);

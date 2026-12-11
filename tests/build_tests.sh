@@ -6,7 +6,7 @@ mkdir -p mocks/esphome/components
 cp -r ../components/directolor_radio mocks/esphome/components/
 
 compile_tests() {
-    g++ -std=c++14 -Werror=deprecated -I./mocks \
+    g++ -std=c++14 -pthread -Werror=deprecated -I./mocks \
         "$@" \
         test_directolor_radio.cpp \
         ../components/directolor_radio/directolor_radio.cpp \

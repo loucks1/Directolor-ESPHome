@@ -1,6 +1,4 @@
 substitutions:
-  nrf24_ce_pin: GPIO22
-  nrf24_cs_pin: GPIO21
   id: directolor_shade
   name: Directolor Shade
   movement_duration: 0s
@@ -14,14 +12,16 @@ substitutions:
   restore_mode: RESTORE
 
 external_components:
-  # nrf24_espidf PR #8 (RF24 parity), commit 06a94e5. A full SHA so this
-  # regression firmware does not move if test/rf24-parity on that repo is updated.
+  # Pinned to nrf24_espidf PR #8 (RF24 parity), commit 06a94e5 — not the moving
+  # `main` branch. When Directolor itself is merged to main, pin this dependency
+  # to a release tag or full SHA the same way. refresh: never because the ref
+  # is an immutable commit.
   - source:
       type: git
       url: https://github.com/loucks1/nrf24_espidf
       ref: 06a94e5261fcf4c448be1b77c4eeda6f375f804a
     components: [nrf24]
-    refresh: 1s
+    refresh: never
 
   - source:
       type: git
@@ -49,7 +49,7 @@ button:
     disabled_by_default: ${disable_favorite_support}
     on_press:
       then:
-        - lambda: id(${id})->issue_shade_command(directolor_toFav);
+        - lambda: id(${id})->issue_shade_command(esphome::directolor_radio::directolor_toFav);
   - platform: template
     id: "${id}_set_favorite"
     name: "${name} set favorite"
@@ -57,7 +57,7 @@ button:
     disabled_by_default: ${disable_favorite_support}
     on_press:
       then:
-        - lambda: id(${id})->issue_shade_command(directolor_setFav);
+        - lambda: id(${id})->issue_shade_command(esphome::directolor_radio::directolor_setFav);
   - platform: template
     id: "${id}_duplicate"
     name: "${name} Duplicate"
@@ -65,7 +65,7 @@ button:
     disabled_by_default: ${disable_program_support}
     on_press:
       then:
-        - lambda: id(${id})->issue_shade_command(directolor_duplicate);
+        - lambda: id(${id})->issue_shade_command(esphome::directolor_radio::directolor_duplicate);
   - platform: template
     id: "${id}_join"
     name: "${name} Join"
@@ -73,7 +73,7 @@ button:
     disabled_by_default: ${disable_program_support}
     on_press:
       then:
-        - lambda: id(${id})->issue_shade_command(directolor_join);
+        - lambda: id(${id})->issue_shade_command(esphome::directolor_radio::directolor_join);
   - platform: template
     id: "${id}_remove"
     name: "${name} Remove"
@@ -81,4 +81,4 @@ button:
     disabled_by_default: ${disable_program_support}
     on_press:
       then:
-        - lambda: id(${id})->issue_shade_command(directolor_remove);
+        - lambda: id(${id})->issue_shade_command(esphome::directolor_radio::directolor_remove);
