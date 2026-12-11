@@ -71,8 +71,9 @@ The blind transmit address is the five register bytes `00 00 06 04 06`, passed t
 
   directolor:
     url:  https://github.com/loucks1/Directolor-ESPHome
-    ref: test/rf24-parity
-    refresh: 1s
+    # TODO: When this branch is merged, repin ref to main or a release tag.
+    ref: fix/review-and-async-tx
+    refresh: 0s
     files:
       - path: plumbing.yaml
       - path: directolor_cover.yaml

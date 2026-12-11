@@ -14,6 +14,8 @@ jobs:
       - name: Host unit tests
         working-directory: tests
         run: bash build_tests.sh
+      - name: Component refs match this branch
+        run: bash scripts/check_component_refs.sh
 
   compile-esp32:
     runs-on: ubuntu-latest
