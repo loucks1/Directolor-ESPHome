@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fail if a YAML or README example points this repo at a git ref other than
-# the branch being built. A device package that names an older branch compiles
-# that branch's C++ against lambdas from the file it just cloned.
+# the branch being built, or the live integration branch those files track
+# before that branch contains the commit. A device package that names an older
+# branch compiles that branch's C++ against lambdas from the file it just cloned.
 set -euo pipefail
 
 branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}"
@@ -22,6 +23,10 @@ import re
 import sys
 
 branch = sys.argv[1]
+# The only extra ref allowed is the branch this work lands on. Anything else,
+# including main or an older test branch, still fails.
+live_branch = "feature/nrf24-espidf-integration"
+allowed = {branch, live_branch}
 repo = re.compile(r"github\.com[:/][\w.-]+/Directolor-ESPHome(?:\.git)?", re.I)
 ref_line = re.compile(r"^\s*ref:\s*['\"]?([^'\"\s#]+)")
 errors = []
@@ -49,13 +54,18 @@ for path in paths:
         where = f"{path}:{index + 1}"
         if ref is None:
             errors.append(f"{where}: Directolor-ESPHome source has no ref")
-        elif ref != branch:
-            errors.append(f"{where}: ref is {ref}, expected {branch}")
+        elif ref not in allowed:
+            errors.append(
+                f"{where}: ref is {ref}, expected {branch} or {live_branch}"
+            )
 
 if errors:
-    print(f"Component ref does not match branch {branch}:", file=sys.stderr)
+    print(
+        f"Component ref is not {branch} or {live_branch}:",
+        file=sys.stderr,
+    )
     for error in errors:
         print(f"  {error}", file=sys.stderr)
     sys.exit(1)
-print(f"Self-referential component refs match {branch}.")
+print(f"Self-referential component refs are allowed for {branch}.")
 PY

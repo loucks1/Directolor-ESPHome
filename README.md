@@ -71,8 +71,8 @@ The blind transmit address is the five register bytes `00 00 06 04 06`, passed t
 
   directolor:
     url:  https://github.com/loucks1/Directolor-ESPHome
-    # TODO: When this branch is merged, repin ref to main or a release tag.
-    ref: fix/review-and-async-tx
+    # Live integration branch.
+    ref: feature/nrf24-espidf-integration
     refresh: 0s
     files:
       - path: plumbing.yaml

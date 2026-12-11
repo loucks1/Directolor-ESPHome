@@ -23,13 +23,11 @@ external_components:
     components: [nrf24]
     refresh: never
 
-  # TODO: When this branch is merged, repin ref to main or a release tag.
-  # Until then it must be the branch that contains these namespaced actions.
-  # refresh: 0s so a device build does not keep a cached copy of an older ref.
+  # Live integration branch. refresh: 0s so a device build does not keep an older checkout.
   - source:
       type: git
       url: https://github.com/loucks1/Directolor-ESPHome
-      ref: fix/review-and-async-tx
+      ref: feature/nrf24-espidf-integration
     components: [directolor_radio,directolor_cover]
     refresh: 0s
      
