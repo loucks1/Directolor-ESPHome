@@ -23,6 +23,12 @@ namespace esphome
             0x11, 0x11, 0xC0, 0x0F, 0x00, 0x05, 0xD1, 0xFF, 0xFF, 0xB0, 0x51,
             0x86, 0x04, 0xB8, 0xB0, 0x51, 0x63, 0x49, 0x00};
 
+        static uint8_t draw_command_random(uint8_t &command_random)
+        {
+            command_random = static_cast<uint8_t>(esp_random() & 0xFF);
+            return command_random;
+        }
+
         static int build_duplicate(uint8_t *payload, const uint8_t radio[4], uint8_t &command_random)
         {
             for (size_t j = 0; j < sizeof(DUPLICATE_PROTOTYPE); j++)
@@ -30,7 +36,7 @@ namespace esphome
                 switch (j)
                 {
                 case 6:
-                    payload[j] = command_random++;
+                    payload[j] = draw_command_random(command_random);
                     break;
                 case 9:
                     payload[j] = 0x06;
@@ -91,7 +97,7 @@ namespace esphome
                     payload[j] = radio[1];
                     break;
                 case 6:
-                    payload[j] = command_random++;
+                    payload[j] = draw_command_random(command_random);
                     break;
                 case 9:
                     payload[j] = radio[2];
@@ -115,6 +121,9 @@ namespace esphome
 
         static int build_set_fav(uint8_t *payload, const uint8_t radio[4], uint8_t &command_random)
         {
+            // TODO: Set Favorite channel encoding is unverified against a captured remote.
+            // The prototype bytes are sent as-is (no channel field). Do not invent an
+            // encoding until a real frame confirms where the channel belongs.
             for (size_t j = 0; j < sizeof(SET_FAV_PROTOTYPE); j++)
             {
                 switch (j)
@@ -126,7 +135,7 @@ namespace esphome
                     payload[j] = radio[1];
                     break;
                 case 6:
-                    payload[j] = command_random++;
+                    payload[j] = draw_command_random(command_random);
                     break;
                 case 9:
                     payload[j] = radio[2];
@@ -135,7 +144,7 @@ namespace esphome
                     payload[j] = radio[3];
                     break;
                 case 13:
-                    payload[j] = static_cast<uint8_t>(command_random + (esp_random() % 256));
+                    payload[j] = static_cast<uint8_t>(command_random + (esp_random() & 0xFF));
                     break;
                 case 14:
                     payload[j] = radio[2];
@@ -176,7 +185,7 @@ namespace esphome
                     payload[payload_offset + j] = radio[1];
                     break;
                 case 6:
-                    payload[payload_offset + j] = command_random++;
+                    payload[payload_offset + j] = draw_command_random(command_random);
                     break;
                 case 9:
                     payload[payload_offset + j] = radio[2];
@@ -185,7 +194,7 @@ namespace esphome
                     payload[payload_offset + j] = radio[3];
                     break;
                 case 13:
-                    payload[payload_offset + j] = static_cast<uint8_t>(command_random + (esp_random() % 256));
+                    payload[payload_offset + j] = static_cast<uint8_t>(command_random + (esp_random() & 0xFF));
                     break;
                 case 14:
                     for (uint8_t i = 0; i < channel_count; i++)

@@ -28,8 +28,9 @@ ota:
 packages:
   directolor:
     url:  https://github.com/loucks1/Directolor-ESPHome
-    ref: test/rf24-parity
-    refresh: 1s
+    # Live integration branch.
+    ref: feature/nrf24-espidf-integration
+    refresh: 0s
     files:
       - path: plumbing.yaml
       - path: directolor_cover.yaml

@@ -58,6 +58,19 @@ namespace nrf24 {
             }
         }
         void dump_config() {}
+        void disable_loop() { loop_disabled_ = true; }
+        void setup() { setup_count_++; }
+        bool available()
+        {
+            available_calls_++;
+            return false;
+        }
+        void read(void *buf, uint8_t len)
+        {
+            (void)buf;
+            (void)len;
+            read_calls_++;
+        }
         bool tx_standby() {
             standby_count_++;
             return !fail_standby_;
@@ -84,6 +97,10 @@ namespace nrf24 {
         }
 
         int write_count_ = 0;
+        int setup_count_ = 0;
+        int available_calls_ = 0;
+        int read_calls_ = 0;
+        bool loop_disabled_ = false;
         int standby_count_ = 0;
         int power_down_count_ = 0;
         int power_up_count_ = 0;

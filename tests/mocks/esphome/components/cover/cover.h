@@ -10,6 +10,12 @@ namespace cover {
 static constexpr float COVER_OPEN = 1.0f;
 static constexpr float COVER_CLOSED = 0.0f;
 
+enum CoverOperation : uint8_t {
+  COVER_OPERATION_IDLE = 0,
+  COVER_OPERATION_OPENING,
+  COVER_OPERATION_CLOSING,
+};
+
 class CoverTraits {
  public:
   void set_supports_position(bool) {}
@@ -21,15 +27,32 @@ class CoverTraits {
 template <typename T>
 class Optional {
  public:
-  bool has_value() const { return false; }
-  T operator*() const { return T{}; }
+  bool has_value() const { return has_; }
+  const T &operator*() const { return value_; }
+  void set(const T &value)
+  {
+    has_ = true;
+    value_ = value;
+  }
+
+ private:
+  bool has_{false};
+  T value_{};
 };
 
 class CoverCall {
  public:
-  Optional<float> get_position() const { return {}; }
-  bool get_stop() const { return false; }
-  Optional<float> get_tilt() const { return {}; }
+  void set_position(float value) { position_.set(value); }
+  void set_tilt(float value) { tilt_.set(value); }
+  void set_stop(bool stop) { stop_ = stop; }
+  Optional<float> get_position() const { return position_; }
+  bool get_stop() const { return stop_; }
+  Optional<float> get_tilt() const { return tilt_; }
+
+ private:
+  Optional<float> position_{};
+  Optional<float> tilt_{};
+  bool stop_{false};
 };
 
 class Cover;
@@ -67,7 +90,12 @@ class Cover {
   virtual ~Cover() = default;
   virtual CoverTraits get_traits() = 0;
   virtual void control(const CoverCall &call) = 0;
-  void publish_state() { this->publish_count_++; }
+  void publish_state(bool save = true)
+  {
+    (void)save;
+    this->publish_count_++;
+  }
+  CoverOperation current_operation{COVER_OPERATION_IDLE};
 
   static void set_test_restore(const CoverRestoreState &state) { test_restore() = CoverRestoreResult::of(state); }
   static void clear_test_restore() { test_restore() = CoverRestoreResult::none(); }

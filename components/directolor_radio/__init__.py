@@ -10,6 +10,9 @@ DirectolorTxPipeliningSwitch = directolor_radio_ns.class_(
     "DirectolorTxPipeliningSwitch", switch.Switch, cg.Component
 )
 
+DEPENDENCIES = ["nrf24"]
+AUTO_LOAD = ["switch"]
+
 CONF_NRF24_ID = "nrf24_id"
 CONF_TX_PIPELINING = "tx_pipelining"
 
